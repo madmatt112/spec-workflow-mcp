@@ -422,7 +422,12 @@ else
   write_stage restart
   # R2 AC6/D6: give the feed time to deliver the stage before the socket closes.
   if [ -n "${DEPLOY_RECORD:-}" ]; then sleep 3; fi
-  systemctl --user restart sdd-controller.service
+  if [ "$(uname -s)" = "Darwin" ]; then
+    # macOS: the launchd agent that scripts/sdd-service.sh install wrote.
+    launchctl kickstart -k "gui/$(id -u)/com.sdd.controller"
+  else
+    systemctl --user restart sdd-controller.service
+  fi
 fi
 write_stage done
 log "self-update complete at $TARGET_COMMIT"

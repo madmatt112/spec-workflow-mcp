@@ -12,6 +12,11 @@
 #   scripts/sdd-service.sh status      systemctl status + the last /api/health
 #   scripts/sdd-service.sh print       write every unit to stdout; touch nothing
 #
+# macOS: there is no systemd, so the same four commands manage a launchd agent
+# (~/Library/LaunchAgents/com.sdd.controller.plist, KeepAlive). There is no
+# watchdog on macOS and no token file: use `gh auth login`. SDD_SERVICE_OS
+# overrides the detected system (`uname -s`), for `print` and the tests.
+#
 # The checkout is this script's own repo root, override with SDD_CHECKOUT.
 # The port defaults to 5000, override with SDD_PORT. ExecStart names the node
 # binary the installing shell resolves (`readlink -f`), never a per-shell path:
@@ -58,6 +63,80 @@ UNIT_DIR="$HOME/.config/systemd/user"
 SDD_HOME_DIR="${SDD_HOME:-$HOME/.local/state/sdd}"
 ENV_FILE="$SDD_HOME_DIR/service.env"
 MODE="${1:-}"
+
+# ---------------------------------------------------------------------------
+# macOS: a launchd agent in the user's gui domain.
+# ---------------------------------------------------------------------------
+LAUNCHD_LABEL="com.sdd.controller"
+LAUNCHD_PLIST="$HOME/Library/LaunchAgents/$LAUNCHD_LABEL.plist"
+
+controller_plist() {
+  cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LAUNCHD_LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$NODE_BIN</string>
+    <string>$REPO/dist/index.js</string>
+    <string>--dashboard</string>
+    <string>--port</string>
+    <string>$PORT</string>
+  </array>
+  <key>WorkingDirectory</key><string>$REPO</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>5</integer>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key><string>$HOME</string>
+    <key>PATH</key><string>$SERVICE_PATH</string>
+  </dict>
+  <key>StandardOutPath</key><string>$SDD_HOME_DIR/controller.log</string>
+  <key>StandardErrorPath</key><string>$SDD_HOME_DIR/controller.log</string>
+</dict>
+</plist>
+EOF
+}
+
+if [ "${SDD_SERVICE_OS:-$(uname -s)}" = "Darwin" ]; then
+  DOMAIN="gui/$(id -u)"
+  case "$MODE" in
+    print)
+      echo "<!-- ==== $LAUNCHD_PLIST ==== -->"
+      controller_plist
+      ;;
+    install)
+      [ -f "$REPO/dist/index.js" ] || { echo "no build at $REPO/dist/index.js — run npm run build first" >&2; exit 1; }
+      mkdir -p "$(dirname "$LAUNCHD_PLIST")" "$SDD_HOME_DIR"
+      launchctl bootout "$DOMAIN/$LAUNCHD_LABEL" 2>/dev/null || true
+      controller_plist > "$LAUNCHD_PLIST"
+      launchctl bootstrap "$DOMAIN" "$LAUNCHD_PLIST"
+      echo "wrote $LAUNCHD_PLIST and started $LAUNCHD_LABEL"
+      echo "logs: $SDD_HOME_DIR/controller.log"
+      echo "gh: the agent uses your 'gh auth login' credentials; run 'gh auth status' to check."
+      ;;
+    uninstall)
+      launchctl bootout "$DOMAIN/$LAUNCHD_LABEL" 2>/dev/null || true
+      rm -f "$LAUNCHD_PLIST"
+      echo "removed $LAUNCHD_PLIST"
+      ;;
+    status)
+      launchctl print "$DOMAIN/$LAUNCHD_LABEL" 2>&1 | head -20 || true
+      echo
+      echo "last health (http://127.0.0.1:$PORT/api/health):"
+      curl -fsS "http://127.0.0.1:$PORT/api/health" 2>/dev/null || echo "  unreachable"
+      echo
+      ;;
+    *)
+      echo "usage: $(basename "$0") install|uninstall|status|print" >&2
+      exit 2
+      ;;
+  esac
+  exit 0
+fi
 
 controller_unit() {
   cat <<EOF

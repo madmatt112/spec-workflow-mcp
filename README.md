@@ -26,47 +26,79 @@ One deliberate removal: every prompt the server generates dropped its expert-per
 - **Task Progress Tracking** — Visual progress bars and detailed status.
 - **Implementation Logs** — Searchable logs of all task implementations with code statistics.
 - **Git Worktree Support** — One shared `.spec-workflow/` per repository, with each worktree reviewed as itself.
-- **Autonomous Harness** — "continue the sdd process" runs a spec end to end with agent-side approval; the retrospective is the one human checkpoint.
+- **Autonomous Harness** — launch a spec from the dashboard and the controller runs it end to end. It asks you only through waits: two gates, the retrospective plan, and a merge wait where a project asks for one.
 
 ## Provenance and Compatibility
 
 This is a hard fork of [Pimzino/spec-workflow-mcp](https://github.com/Pimzino/spec-workflow-mcp), diverged from version `2.2.6` on **2026-03-13**. It is **not tracking upstream** and will not be merged back. All issues and PRs should be filed against this repository.
 
-The `.spec-workflow/` directory layout, tool names, config keys, and the `SPEC_WORKFLOW_HOME` environment variable are unchanged from `2.2.6`, so state from upstream `2.2.x` migrates in place. The npm package is `@madmatt112org/spec-workflow-mcp`.
+The `.spec-workflow/` directory layout, tool names, config keys, and the `SPEC_WORKFLOW_HOME` environment variable are unchanged from `2.2.6`, so state from upstream `2.2.x` migrates in place.
+
+The npm package `@madmatt112org/spec-workflow-mcp` is at `5.9.0` (2026-09). It does not contain the controller. Install from a checkout, as shown below.
 
 ## 🚀 Quick Start
 
-### Step 1: Add to your AI tool
+Install from a checkout of this repository. The steps are the same on Linux and macOS.
 
-Add to your MCP configuration (see client-specific setup below):
+### Requirements
 
-```json
-{
-  "mcpServers": {
-    "spec-workflow": {
-      "command": "npx",
-      "args": ["-y", "@madmatt112org/spec-workflow-mcp@latest", "/path/to/your/project"]
-    }
-  }
-}
-```
+- Node.js 20 or later, and `git`.
+- [Claude Code](https://claude.com/claude-code) (`claude`), logged in with a subscription. The harness removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from each step, so a key does not authenticate a step.
+- Access to the models that the role files in `harness/agents/` name. See [Roles and models](docs/SDD-HARNESS.md#roles-and-models).
+- The GitHub CLI (`gh`), logged in with `gh auth login`. The harness opens and merges pull requests with it.
+- `tmux`, only if you use the advisor.
 
-### Step 2: Choose your interface
+### Step 1: Clone and build
 
-**Option A: Web Dashboard** (Required for CLI users)
-
-Start the dashboard (runs on port 5000 by default):
 ```bash
-npx -y @madmatt112org/spec-workflow-mcp@latest --dashboard
+git clone git@github.com:madmatt112/spec-workflow-mcp.git
+cd spec-workflow-mcp
+npm ci && npm run build
 ```
 
-The dashboard will be accessible at: http://localhost:5000
+### Step 2: Start the controller
 
-> **Note:** Only one dashboard instance is needed. All your projects will connect to the same dashboard.
+The controller is the dashboard process. Install it as a service, so that it starts at login and restarts if it stops:
+
+```bash
+scripts/sdd-service.sh install
+scripts/sdd-service.sh status
+```
+
+On Linux the command writes systemd user units. On macOS it writes a launchd agent. See [macOS](#-macos) for the differences.
+
+Open http://localhost:5000. The dashboard asks for the shared secret one time for each browser. The secret is the file `~/.local/state/sdd/secret`.
+
+To run the dashboard without a service, use `node dist/index.js --dashboard`. Do not do this on the port of an installed service.
+
+### Step 3: Link the agents
+
+```bash
+scripts/dev-link.sh
+```
+
+The script links `harness/agents/*.md` into `~/.claude/agents/` and `harness/skills/*` into `~/.claude/skills/`. Start Claude Code sessions again after you run it.
+
+### Step 4: Set up a project
+
+```bash
+node <checkout>/dist/index.js init /path/to/your/project
+node <checkout>/dist/index.js doctor /path/to/your/project
+```
+
+`init` writes the project's `.mcp.json` and `agent-rules.md`, and registers the project with the controller. `doctor` does seven checks and prints the fix for the first check that fails. See [Bootstrapping a project](docs/SDD-HARNESS.md#bootstrapping-a-project) for the options.
+
+### Step 5: Update
+
+After you pull a new version, run `scripts/sdd-self-update.sh`. The script builds the new commit in a staging worktree, starts it one time as a test, then replaces `dist/` and starts the controller again. Do not run `npm run build` in the checkout while the service is installed.
 
 ## 📝 How to Use
 
-Simply mention spec-workflow in your conversation:
+There are two ways to work.
+
+**With the harness.** Write the build order in `.spec-workflow/spec-decomposition/decomposition.md`. Launch the next spec from the Launch tile on the dashboard Home page. The controller writes the documents, implements the tasks, opens the pull request, merges it by rule, and runs the retrospective. Answer the waits on the dashboard when they open. See [docs/SDD-HARNESS.md](docs/SDD-HARNESS.md).
+
+**By hand.** In a Claude Code session in the project, use the tools in conversation:
 
 - **"Create a spec for user authentication"** — Creates complete spec workflow
 - **"List my specs"** — Shows all specs and their status
@@ -74,32 +106,37 @@ Simply mention spec-workflow in your conversation:
 
 [See more examples →](docs/PROMPTING-GUIDE.md)
 
+## 🍎 macOS
+
+The server, the dashboard and the controller run on macOS. These parts are different from Linux:
+
+- **Service.** `scripts/sdd-service.sh install` writes `~/Library/LaunchAgents/com.sdd.controller.plist` and starts it with `launchctl`. The log is `~/.local/state/sdd/controller.log`.
+- **GitHub credentials.** The launchd agent uses the credentials from `gh auth login`. The `service.env` token file is for systemd only.
+- **Watchdog.** There is no watchdog on macOS. launchd starts the controller again if it stops, but nothing tells you about a crash loop.
+- **Deploy button.** The Deploy action on the dashboard uses `systemd-run` and does not work on macOS. Run `scripts/sdd-self-update.sh` in a terminal.
+
+The macOS support is new and has fewer hours of use than the Linux path.
+
 ## 🔧 MCP Client Setup
 
-Developing the harness or the server? Skip the plugin and run both from your
-checkout: point `.mcp.json` at `node <checkout>/dist/index.js` and run
-`scripts/dev-link.sh` to symlink `harness/agents` and `harness/skills` into `~/.claude`
-and register the activity hook. See
-[docs/SDD-HARNESS.md, Installing](docs/SDD-HARNESS.md#installing).
+`init` writes this `.mcp.json` for you. To write it by hand:
 
-<details>
-<summary><strong>Claude Code CLI</strong></summary>
-
-Add to your MCP configuration:
-```bash
-claude mcp add spec-workflow npx @madmatt112org/spec-workflow-mcp@latest -- /path/to/your/project
+```json
+{
+  "mcpServers": {
+    "spec-workflow": {
+      "command": "node",
+      "args": ["<checkout>/dist/index.js", "/path/to/your/project"]
+    }
+  }
+}
 ```
 
-**Important Notes:**
-- The `-y` flag bypasses npm prompts for smoother installation
-- The `--` separator ensures the path is passed to the spec-workflow script, not to npx
-- Replace `/path/to/your/project` with your actual project directory path
+For Claude Code, the equivalent command is:
 
-**Alternative for Windows (if the above doesn't work):**
 ```bash
-claude mcp add spec-workflow cmd.exe /c "npx @madmatt112org/spec-workflow-mcp@latest /path/to/your/project"
+claude mcp add spec-workflow node <checkout>/dist/index.js /path/to/your/project
 ```
-</details>
 
 ## 🔒 Security
 
@@ -162,7 +199,7 @@ The workspace is **inferred from the directory the server was launched in** when
 ```bash
 git worktree add -b feature-branch ../myproject-feature
 cd ../myproject-feature
-npx -y @madmatt112org/spec-workflow-mcp@latest /home/user/myproject
+node <checkout>/dist/index.js /home/user/myproject
 # Workspace inferred from the working directory. Pass --no-workspace-inference to disable.
 # workspacePath=/home/user/myproject-feature
 # workflowRootPath=/home/user/myproject
@@ -177,7 +214,7 @@ Pass `--no-workspace-inference` when the launch directory is not the checkout yo
 For sandboxed environments (e.g., Codex CLI with `sandbox_mode=workspace-write`) where `$HOME` is read-only, use the `SPEC_WORKFLOW_HOME` environment variable to redirect global state files to a writable location:
 
 ```bash
-SPEC_WORKFLOW_HOME=/workspace/.spec-workflow-mcp npx -y @madmatt112org/spec-workflow-mcp@latest /workspace
+SPEC_WORKFLOW_HOME=/workspace/.spec-workflow-mcp node <checkout>/dist/index.js /workspace
 ```
 
 [See Configuration Guide →](docs/CONFIGURATION.md#environment-variables)
@@ -188,10 +225,10 @@ The dashboard's adversarial-review and task-review subagents read their per-runn
 
 ```json
 {
-  "adversarial": { "model": "claude-opus-4-7" },
+  "adversarial": { "model": "claude-opus-4-8" },
   "taskReview":  { "model": "claude-haiku-4-5" },
   "features":    { "typecheck": true },
-  "model":       "claude-sonnet-4-6",
+  "model":       "claude-sonnet-5",
   "cli":         "claude",
   "cliArgs":     ["--print", "--output-format", "stream-json", "--verbose"]
 }
@@ -228,7 +265,7 @@ If you upgrade the CLI binary or `claude-cli` package between an initial run and
 - [User Guide](docs/USER-GUIDE.md) - Comprehensive usage examples
 - [Workflow Process](docs/WORKFLOW.md) - Development workflow and best practices
 - [Autonomous Usage](docs/AUTONOMOUS-USAGE.md) - Non-interactive / headless operation
-- [SDD Harness](docs/SDD-HARNESS.md) - The Claude Code harness plugin: phase flow, report contract, installing, agent-rules.md, model policy
+- [SDD Harness](docs/SDD-HARNESS.md) - The controller: phase flow, waits, the merge rule, installing, agent-rules.md, roles and models
 - [Interfaces Guide](docs/INTERFACES.md) - Dashboard and VSCode extension details
 - [Prompting Guide](docs/PROMPTING-GUIDE.md) - Advanced prompting examples
 - [Tools Reference](docs/TOOLS-REFERENCE.md) - Complete tools documentation
@@ -253,84 +290,19 @@ your-project/
 ## 🛠️ Development
 
 ```bash
-# Install dependencies
-npm install
-
-# Build the project
-npm run build
-
-# Run in development mode
-npm run dev
+npm ci           # install dependencies
+npm run build    # build the server and the dashboard
+npm run dev      # run the server from source
+npm test         # run the tests (no test calls a model or GitHub)
 ```
 
-To use your working copy as the MCP server, set a project's `.mcp.json` to
-`"command": "node", "args": ["<checkout>/dist/index.js", ...]` and rebuild after changes
-under `src/`. To use the working copy of the SDD harness, run `scripts/dev-link.sh`
-(symlinks into `~/.claude`, no plugin). Sessions read both at startup, so restart them.
+A session reads the MCP server and the agents at startup. After a change under `src/`, build and start the session again. After a change under `harness/agents/`, there is nothing to build: the controller reads the role file at each step.
 
 [See development guide →](docs/DEVELOPMENT.md)
 
 ## 📦 Publishing to npm
 
-This package publishes to npm as `@madmatt112org/spec-workflow-mcp` via a manually-dispatched GitHub Actions workflow. Three gates run before any version reaches the registry.
-
-### Version source
-
-`package.json` `version` is the single source of truth. There is no auto-bump. Use `npm version` (preferred) or edit `package.json` directly:
-
-```bash
-npm version patch    # 3.0.0 → 3.0.1, also creates git tag v3.0.1
-npm version minor    # 3.0.0 → 3.1.0
-npm version major    # 3.0.0 → 4.0.0
-```
-
-`scripts/sync-plugin-version.js` keeps the plugin manifest versions (`.claude-plugin/marketplace.json` and `plugins/*/.claude-plugin/plugin.json`) in sync. After bumping, run `npm run sync:plugin-version` to update the manifests; CI runs `npm run check:plugin-version` and fails if they drift. `scripts/sync-plugin-assets.cjs` copies `harness/` (agents, skills) into every plugin root; `npm run build` runs it and CI runs `npm run check:plugin-assets`.
-
-### Publish gates
-
-The `Publish to npm` workflow (`.github/workflows/npm-publish.yml`) runs three jobs in sequence — every step must pass before the publish job runs:
-
-1. **`test`** — calls `ci.yml` (typecheck, build, plugin-version sync check, full vitest suite).
-2. **`preflight`**:
-   - **Registry uniqueness**: aborts if `package.json` version is already published.
-   - **Git tag check**: requires a `v<version>` tag pointing at the exact commit being run.
-3. **`publish`** — `npm publish --access public --tag <input>`.
-
-### Publishing steps
-
-```bash
-# 1. Bump version + create matching git tag
-npm version patch          # or minor / major
-
-# 2. Push commit and tag together
-git push origin main --follow-tags
-
-# 3. Trigger the workflow
-#    GitHub → Actions → "Publish to npm" → "Run workflow"
-#    tag input: latest (or beta / next for pre-release routing)
-```
-
-The `tag` input controls the npm dist-tag, not the version. For a first cautious release, dispatch with `next`, then promote later:
-
-```bash
-npm dist-tag add @madmatt112org/spec-workflow-mcp@<version> latest
-```
-
-### Required secrets
-
-Set in `Settings → Secrets and variables → Actions`:
-
-- `NPM_TOKEN` — npm Granular Access Token with read+write on `@madmatt112org/*`. 2FA-for-publish must be enabled on the npm account.
-
-### Common failure modes
-
-| Error | Cause | Fix |
-|---|---|---|
-| `Version X.Y.Z is already published` | Forgot to bump | `npm version patch` and re-dispatch |
-| `Expected git tag vX.Y.Z does not exist` | Tag missing or not pushed | `git tag v<ver> && git push origin v<ver>` |
-| `Tag points at <sha> but workflow is running on <sha>` | Tag is on a different commit | Move tag (`git tag -f v<ver>`) or run from the tagged commit |
-| `403 Forbidden` from `npm publish` | Token lacks scope permission, or org membership wrong | Regenerate token with `@madmatt112org/*` scope |
-| `check:plugin-version` fails in CI | Manifest versions drifted | `npm run sync:plugin-version`, commit, push |
+Since 2026-10-10 the product is built for one operator who runs it from a checkout ([ADR 0001](docs/adr/0001-one-operator-several-projects.md)). The `Publish to npm` workflow (`.github/workflows/npm-publish.yml`) is kept but not used. It publishes the version in `package.json` when a tag `v<version>` points at the commit and CI is green.
 
 ## 📄 License
 
