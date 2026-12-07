@@ -91,9 +91,19 @@ export function isMechanicalAmendment(diff: string): boolean {
   const stripIgnore = (s: string): string =>
     s.replace(/\s*#\s*type:\s*ignore(\[[^\]]*\])?/g, '').replace(/\s+$/, '');
 
-  // Drop every import-line change (a forced import-order or unused-import lint fix),
-  // then strip `type: ignore` comments from what remains. If the surviving added and
-  // removed lines then match, the only non-import change was a type-ignore toggle.
+  // An import line may move (import-order fix) or go (unused-import fix), but never
+  // appear new: a new import can retarget the test at a stub or a different module.
+  // Every added import line must match a removed one, `type: ignore` aside.
+  const removedImports = removed.filter(isImport).map(stripIgnore);
+  for (const s of added.filter(isImport).map(stripIgnore)) {
+    const i = removedImports.indexOf(s);
+    if (i === -1) return false;
+    removedImports.splice(i, 1);
+  }
+
+  // Then drop the import lines and strip `type: ignore` comments from what remains.
+  // If the surviving added and removed lines match, the only non-import change was a
+  // type-ignore toggle.
   const rest = (arr: string[]): string[] =>
     arr.filter((s) => !isImport(s)).map(stripIgnore).filter((s) => s.trim().length > 0).sort();
   const restAdded = rest(added);

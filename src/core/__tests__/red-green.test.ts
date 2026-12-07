@@ -122,6 +122,23 @@ describe('isMechanicalAmendment (retro P3)', () => {
     expect(isMechanicalAmendment(diff)).toBe(false);
   });
 
+  it('accepts removing an unused import', () => {
+    const diff = '--- a/x.test.py\n+++ b/x.test.py\n-import os\n';
+    expect(isMechanicalAmendment(diff)).toBe(true);
+  });
+
+  it('rejects an import retargeted at another module', () => {
+    const diff =
+      '--- a/x.test.ts\n+++ b/x.test.ts\n' +
+      "-import { fn } from './fields';\n+import { fn } from './stub';\n";
+    expect(isMechanicalAmendment(diff)).toBe(false);
+  });
+
+  it('rejects a new import', () => {
+    const diff = '--- a/x.test.py\n+++ b/x.test.py\n+from unittest import mock\n';
+    expect(isMechanicalAmendment(diff)).toBe(false);
+  });
+
   it('is false for an empty diff', () => {
     expect(isMechanicalAmendment('')).toBe(false);
   });
