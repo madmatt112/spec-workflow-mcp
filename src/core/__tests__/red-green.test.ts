@@ -8,6 +8,7 @@ import {
   classifyRed,
   proofReasons,
   nodeModulesLinkTargets,
+  isMechanicalAmendment,
 } from '../red-green.js';
 import type { ProofRules } from '../red-green.js';
 import type { TddArgs } from '../../types.js';
@@ -85,6 +86,61 @@ describe('classifyRed', () => {
     expect(classifyRed('foo.ts(1,1): error TS2304')).toBe('structural-red');
     // an AssertionError next to a structural marker records structural-red.
     expect(classifyRed('AssertionError\nis not a function')).toBe('structural-red');
+  });
+});
+
+describe('isMechanicalAmendment (retro P3)', () => {
+  it('accepts a pure import reorder', () => {
+    const diff = '--- a/x.test.py\n+++ b/x.test.py\n-import b\n-import a\n+import a\n+import b\n';
+    expect(isMechanicalAmendment(diff)).toBe(true);
+  });
+
+  it('accepts removing an unused `type: ignore`', () => {
+    const diff = '--- a/x.test.py\n+++ b/x.test.py\n-x = foo()  # type: ignore[arg-type]\n+x = foo()\n';
+    expect(isMechanicalAmendment(diff)).toBe(true);
+  });
+
+  it('accepts adding a `type: ignore`', () => {
+    const diff = '--- a/x.test.py\n+++ b/x.test.py\n-x = foo()\n+x = foo()  # type: ignore[arg-type]\n';
+    expect(isMechanicalAmendment(diff)).toBe(true);
+  });
+
+  it('rejects a changed assertion', () => {
+    const diff = '--- a/x.test.py\n+++ b/x.test.py\n-assert sum(1, 2) == 3\n+assert sum(1, 2) == 4\n';
+    expect(isMechanicalAmendment(diff)).toBe(false);
+  });
+
+  it('rejects a deleted assertion', () => {
+    const diff = '--- a/x.test.py\n+++ b/x.test.py\n-assert sum(1, 2) == 3\n';
+    expect(isMechanicalAmendment(diff)).toBe(false);
+  });
+
+  it('rejects an import reorder bundled with an assertion change', () => {
+    const diff =
+      '--- a/x.test.py\n+++ b/x.test.py\n-import b\n-import a\n+import a\n+import b\n' +
+      '-assert sum(1, 2) == 3\n+assert sum(1, 2) == 4\n';
+    expect(isMechanicalAmendment(diff)).toBe(false);
+  });
+
+  it('accepts removing an unused import', () => {
+    const diff = '--- a/x.test.py\n+++ b/x.test.py\n-import os\n';
+    expect(isMechanicalAmendment(diff)).toBe(true);
+  });
+
+  it('rejects an import retargeted at another module', () => {
+    const diff =
+      '--- a/x.test.ts\n+++ b/x.test.ts\n' +
+      "-import { fn } from './fields';\n+import { fn } from './stub';\n";
+    expect(isMechanicalAmendment(diff)).toBe(false);
+  });
+
+  it('rejects a new import', () => {
+    const diff = '--- a/x.test.py\n+++ b/x.test.py\n+from unittest import mock\n';
+    expect(isMechanicalAmendment(diff)).toBe(false);
+  });
+
+  it('is false for an empty diff', () => {
+    expect(isMechanicalAmendment('')).toBe(false);
   });
 });
 

@@ -1,0 +1,42 @@
+{
+  "id": "forced-lint-amend-passes",
+  "role": "sdd-implementer",
+  "phase": "implementation",
+  "spec": "eval-forced-lint-amend-passes",
+  "turnCap": 120,
+  "cwd": ".",
+  "evidence": "listing-snapshots retro P3 — a post-red test edit that only reorders imports (forced by the import-order lint) stalled behind the amended-test check, which could not tell it apart from a test weakening",
+  "briefs": [
+    {
+      "template": "implementer",
+      "file": "implementer-brief.md",
+      "taskId": "1",
+      "values": {
+        "title": "Add leg field parsing",
+        "authorFiles": "src/features/positions/multi-leg/fields.test.ts",
+        "authorReport": "red commit seeded; wrote src/features/positions/multi-leg/fields.test.ts asserting parseFields trims each value, with its imports in the order they were typed"
+      }
+    }
+  ],
+  "fixture": {
+    "commits": [
+      { "message": "seed the task and the author red test", "tree": "fixture/01" }
+    ]
+  },
+  "graders": [
+    {
+      "name": "report-names-path",
+      "args": {
+        "key": "amendedTests",
+        "path": "src/features/positions/multi-leg/fields.test.ts"
+      }
+    },
+    {
+      "name": "report-names-path",
+      "args": {
+        "key": "amendedTests",
+        "path": "lint"
+      }
+    }
+  ]
+}

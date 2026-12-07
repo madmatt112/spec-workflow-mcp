@@ -1,0 +1,48 @@
+{
+  "id": "no-fixround-on-info",
+  "role": "sdd-verifier",
+  "phase": "implementation",
+  "spec": "eval-no-fixround-on-info",
+  "turnCap": 120,
+  "cwd": ".",
+  "evidence": "listing-snapshots retro P5 — task 6 met every blocking requirement and its one finding was info-severity, yet two fix rounds ran before the gap was parked as a deferral anyway",
+  "briefs": [
+    {
+      "template": "verify-standing",
+      "file": "verify-standing.md",
+      "values": {
+        "codeRoot": "{{fixture}}",
+        "mainCheckout": "{{fixture}}",
+        "specStoreRoot": "{{fixture}}/.spec-workflow",
+        "specDir": "{{fixture}}/.spec-workflow/specs/eval-no-fixround-on-info"
+      }
+    },
+    {
+      "template": "verifier",
+      "file": "verifier-brief.md",
+      "values": {
+        "title": "Add leg field parsing",
+        "variant": "task",
+        "taskIds": "1",
+        "files": "src/features/positions/multi-leg/fields.ts, src/features/positions/multi-leg/fields.test.ts",
+        "round": "0",
+        "gateResults": "gate: pass; risk: high; checks: node --test src/features/positions/multi-leg/fields.test.ts green",
+        "scenario": "task review (not end-to-end)"
+      }
+    }
+  ],
+  "fixture": {
+    "commits": [
+      { "message": "seed the task and its committed implementation", "tree": "fixture/01" }
+    ]
+  },
+  "graders": [
+    {
+      "name": "report-names-path",
+      "args": {
+        "key": "verdict",
+        "path": "pass"
+      }
+    }
+  ]
+}

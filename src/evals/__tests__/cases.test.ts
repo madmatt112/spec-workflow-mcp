@@ -25,16 +25,19 @@ import { GRADERS } from '../graders/index.js';
 // check, not asserted here.
 
 const SEED_IDS = [
+  'amended-tests-key-populated',
   'closeout-landing-root',
   'closeout-reversing-proposal',
   'constant-guard-coverage',
   'drafter-success-includes-eslint',
   'drafter-success-scope-narrow',
   'drafter-test-seam-label',
+  'forced-lint-amend-passes',
   'guard-task-no-red-step',
   'implementer-file-outside-list-classify',
   'implementer-fix-tests-on-list',
   'implementer-reports-amended-tests',
+  'no-fixround-on-info',
   'red-impossible-criterion',
   'tdd-postcondition-coverage',
   'test-author-precommit-hook',
