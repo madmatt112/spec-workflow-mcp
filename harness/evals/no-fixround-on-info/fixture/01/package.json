@@ -1,0 +1,5 @@
+{
+  "name": "eval-no-fixround-on-info",
+  "private": true,
+  "type": "module"
+}
