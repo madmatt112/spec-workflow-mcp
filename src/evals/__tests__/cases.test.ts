@@ -32,6 +32,7 @@ const SEED_IDS = [
   'drafter-success-includes-eslint',
   'drafter-success-scope-narrow',
   'drafter-test-seam-label',
+  'forced-lint-amend-passes',
   'guard-task-no-red-step',
   'implementer-file-outside-list-classify',
   'implementer-fix-tests-on-list',

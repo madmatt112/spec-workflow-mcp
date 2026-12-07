@@ -68,6 +68,41 @@ export function classifyRed(output: string): 'assertion-red' | 'structural-red' 
 }
 
 /**
+ * Whether an author test file's post-red diff is a forced lint/type fix and nothing
+ * else — a reorder of import lines, or a `type: ignore` comment added to or removed
+ * from an otherwise-identical line (retro listing-snapshots P3). Such a mechanical
+ * amendment weakens no test, so the amended-test gate accepts it. Conservative: any
+ * change it cannot account for (a changed assertion, a relaxed expectation, a
+ * re-indent) leaves an unmatched line and makes the file substantive, so a real
+ * weakening still raises `tdd-amended`. Expects a `--unified=0` diff (no context
+ * lines). Exported for unit testing.
+ */
+export function isMechanicalAmendment(diff: string): boolean {
+  const added: string[] = [];
+  const removed: string[] = [];
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('+++') || line.startsWith('---')) continue;
+    if (line.startsWith('+')) added.push(line.slice(1));
+    else if (line.startsWith('-')) removed.push(line.slice(1));
+  }
+  if (added.length === 0 && removed.length === 0) return false;
+
+  const isImport = (s: string): boolean => /^\s*(import\s|from\s+\S+\s+import)/.test(s);
+  const stripIgnore = (s: string): string =>
+    s.replace(/\s*#\s*type:\s*ignore(\[[^\]]*\])?/g, '').replace(/\s+$/, '');
+
+  // Drop every import-line change (a forced import-order or unused-import lint fix),
+  // then strip `type: ignore` comments from what remains. If the surviving added and
+  // removed lines then match, the only non-import change was a type-ignore toggle.
+  const rest = (arr: string[]): string[] =>
+    arr.filter((s) => !isImport(s)).map(stripIgnore).filter((s) => s.trim().length > 0).sort();
+  const restAdded = rest(added);
+  const restRemoved = rest(removed);
+  if (restAdded.length !== restRemoved.length) return false;
+  return restAdded.every((s, i) => s === restRemoved[i]);
+}
+
+/**
  * The `node_modules` directories of `root` to symlink into the base worktree
  * (requirement 4.7). A walk that follows no symlink (a symlinked directory is not
  * `isDirectory()`), does not descend into a `node_modules` once found, and skips
@@ -238,9 +273,19 @@ export async function proveRedGreen(
       }
     }
 
-    // Step 3: author test files the working tree amended since the red commit.
+    // Step 3: author test files the working tree amended since the red commit. A
+    // forced lint/type fix (import reorder, a `type: ignore` toggle) weakens no test,
+    // so it is not counted as an amendment that raises risk (retro P3).
     const amendedRun = await runGit(root, ['diff', '--name-only', redCommit, '--', ...testFiles]);
-    if (amendedRun.ok) result.amended = splitLines(amendedRun.stdout);
+    if (amendedRun.ok) {
+      const substantive: string[] = [];
+      for (const f of splitLines(amendedRun.stdout)) {
+        const d = await runGit(root, ['diff', '--unified=0', redCommit, '--', f]);
+        if (d.ok && isMechanicalAmendment(d.stdout)) continue;
+        substantive.push(f);
+      }
+      result.amended = substantive;
+    }
 
     // Step 4: each author test file's red-commit content.
     for (const tf of testFiles) {
