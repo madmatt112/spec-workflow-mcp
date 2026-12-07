@@ -25,6 +25,7 @@ import { GRADERS } from '../graders/index.js';
 // check, not asserted here.
 
 const SEED_IDS = [
+  'amended-tests-key-populated',
   'closeout-landing-root',
   'closeout-reversing-proposal',
   'constant-guard-coverage',
