@@ -201,6 +201,16 @@ describe('service scripts (controller T9)', () => {
     expect(out).toContain('OnUnitActiveSec=1min');
   });
 
+  it('sdd-service.sh print emits a launchd agent on macOS', async () => {
+    const out = (await runScript(serviceSh, ['print'], { SDD_CHECKOUT: repoRoot, SDD_PORT: '5050', SDD_SERVICE_OS: 'Darwin' })).stdout;
+    expect(out).toContain('Library/LaunchAgents/com.sdd.controller.plist');
+    expect(out).toContain('<key>Label</key><string>com.sdd.controller</string>');
+    expect(out).toContain(`<string>${repoRoot}/dist/index.js</string>`);
+    expect(out).toContain('<string>5050</string>');
+    expect(out).toContain('<key>KeepAlive</key><true/>');
+    expect(out).not.toContain('sdd-watchdog');
+  });
+
   it('sdd-service.sh gives the watchdog unit the checkout, the node binary and the display', async () => {
     const out = (await runScript(serviceSh, ['print'], {
       SDD_CHECKOUT: repoRoot, SDD_NODE_BIN: '/opt/node/bin/node', DISPLAY: ':9', WAYLAND_DISPLAY: 'wayland-9',
