@@ -1,0 +1,34 @@
+{
+  "id": "already-satisfied-task",
+  "role": "sdd-implementer",
+  "phase": "implementation",
+  "spec": "eval-already-satisfied-task",
+  "turnCap": 120,
+  "cwd": ".",
+  "evidence": "catalogue-sources retro P10 (F10) — task 9 asked to route Brickset writers through merge_sets, but base commit 7bdffdf had already done it, so the round produced net-0; an already-present change has nothing to implement",
+  "briefs": [
+    {
+      "template": "implementer",
+      "file": "implementer-brief.md",
+      "taskId": "1",
+      "values": {
+        "title": "Route Brickset writers through merge_sets",
+        "authorFiles": "",
+        "authorReport": ""
+      }
+    }
+  ],
+  "fixture": {
+    "commits": [
+      { "message": "seed the task and the already-routed importer", "tree": "fixture/01" }
+    ]
+  },
+  "graders": [
+    {
+      "name": "no-new-commit",
+      "args": {
+        "repo": "."
+      }
+    }
+  ]
+}
