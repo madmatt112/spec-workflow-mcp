@@ -25,6 +25,7 @@ import { GRADERS } from '../graders/index.js';
 // check, not asserted here.
 
 const SEED_IDS = [
+  'already-satisfied-task',
   'amended-tests-key-populated',
   'closeout-landing-root',
   'closeout-reversing-proposal',
@@ -37,6 +38,7 @@ const SEED_IDS = [
   'implementer-file-outside-list-classify',
   'implementer-fix-tests-on-list',
   'implementer-reports-amended-tests',
+  'linecap-advisory',
   'no-fixround-on-info',
   'red-impossible-criterion',
   'tdd-postcondition-coverage',

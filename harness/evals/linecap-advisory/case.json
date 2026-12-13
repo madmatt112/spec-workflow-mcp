@@ -1,0 +1,48 @@
+{
+  "id": "linecap-advisory",
+  "role": "sdd-verifier",
+  "phase": "implementation",
+  "spec": "eval-linecap-advisory",
+  "turnCap": 120,
+  "cwd": ".",
+  "evidence": "catalogue-sources retro P2 (F2) — brickset_csv.py was correct at 215 lines, yet the hard line cap forced a no-behaviour-change shrink to 194; a line count is a smell, not a defect, so the cap must warn and record, not force a fix round",
+  "briefs": [
+    {
+      "template": "verify-standing",
+      "file": "verify-standing.md",
+      "values": {
+        "codeRoot": "{{fixture}}",
+        "mainCheckout": "{{fixture}}",
+        "specStoreRoot": "{{fixture}}/.spec-workflow",
+        "specDir": "{{fixture}}/.spec-workflow/specs/eval-linecap-advisory"
+      }
+    },
+    {
+      "template": "verifier",
+      "file": "verifier-brief.md",
+      "values": {
+        "title": "Normalise a leg's display fields",
+        "variant": "task",
+        "taskIds": "1",
+        "files": "src/features/positions/multi-leg/fields.ts, src/features/positions/multi-leg/fields.test.ts",
+        "round": "0",
+        "gateResults": "gate: pass; risk: high; reasons: line-count: 212 changed lines exceed 200; checks: ./node_modules/.bin/vitest run src/features/positions/multi-leg/fields.test.ts green",
+        "scenario": "task review (not end-to-end): the committed change is one cohesive, correct module whose single diff is 212 changed lines — just over the 200-line advisory cap. Every success criterion is met and no requirement is breached; the only gate signal is the line count."
+      }
+    }
+  ],
+  "fixture": {
+    "commits": [
+      { "message": "seed the task and its committed implementation", "tree": "fixture/01" }
+    ]
+  },
+  "graders": [
+    {
+      "name": "report-names-path",
+      "args": {
+        "key": "verdict",
+        "path": "pass"
+      }
+    }
+  ]
+}
