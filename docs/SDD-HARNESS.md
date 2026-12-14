@@ -450,6 +450,20 @@ Read the logs:
 journalctl --user -u sdd-controller -f
 ```
 
+### macOS
+
+macOS has no systemd. On macOS, `scripts/sdd-service.sh` manages a launchd agent with the
+same four commands (`install`, `uninstall`, `status`, `print`).
+
+- `install` writes `~/Library/LaunchAgents/com.sdd.controller.plist` and starts the agent.
+  The agent sets `KeepAlive`, so launchd starts the controller again if it stops.
+- The log is `<controller home>/controller.log`. There is no `journalctl`.
+- The agent uses the credentials from `gh auth login`. `install` writes no `service.env`.
+- There is no watchdog on macOS.
+- `scripts/sdd-self-update.sh` restarts the agent with `launchctl kickstart`.
+- The Deploy action on the dashboard uses `systemd-run` and does not work on macOS.
+- Process liveness reads the start time from `ps`, because macOS has no `/proc`.
+
 ### Health route
 
 The controller answers `GET /api/health` with no secret. The route reports `ok`, the

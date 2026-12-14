@@ -22,6 +22,7 @@ import {
   withStoreLock,
   isProcessAlive,
   processStartTime,
+  psStartTime,
   readProjects,
   rememberProject,
   pruneMissingProjects,
@@ -513,6 +514,22 @@ describe('process liveness', () => {
 
     expect(isProcessAlive(pid, start!)).toBe(false);
     expect(processStartTime(pid)).toBeUndefined();
+  });
+
+  it('psStartTime (the path without /proc) reads a live process and not a dead one', async () => {
+    child = spawn('sleep', ['30']);
+    const pid = child.pid!;
+    const start = psStartTime(pid);
+    expect(start).toBeTypeOf('number');
+    expect(Math.abs(Date.now() - start!)).toBeLessThan(60_000);
+    expect(psStartTime(pid)).toBe(start);
+
+    await new Promise<void>((resolve) => {
+      child!.on('exit', () => resolve());
+      child!.kill('SIGKILL');
+    });
+
+    expect(psStartTime(pid)).toBeUndefined();
   });
 });
 

@@ -12,6 +12,7 @@
 import { promises as fs, readFileSync, readdirSync } from 'fs';
 import { dirname, join } from 'path';
 import { createHash } from 'crypto';
+import { execFileSync } from 'child_process';
 import { sddHome } from '../dashboard/harness/state-files.js';
 import { withRegistryLock } from '../core/registry-lock.js';
 import { guardTestHome } from '../core/test-home-guard.js';
@@ -716,12 +717,16 @@ export async function pruneMissingProjects(
 }
 
 // ---------------------------------------------------------------------------
-// Process liveness. `/proc/<pid>/stat` field 22 (starttime, clock ticks) so a
-// reused pid with a different start time is not mistaken for the step.
+// Process liveness. A process start time, so a reused pid with a different
+// start time is not mistaken for the step. Linux reads `/proc/<pid>/stat`
+// field 22 (starttime, clock ticks). Other platforms (macOS) have no `/proc`
+// and ask `ps` for the start date instead (epoch milliseconds). The two units
+// never mix: a record is only compared with a value read on the same machine.
 // ---------------------------------------------------------------------------
 
-/** Field 22 of `/proc/<pid>/stat`, or `undefined` if the process is gone. */
+/** The start time of `pid`, or `undefined` if the process is gone. */
 export function processStartTime(pid: number): number | undefined {
+  if (process.platform !== 'linux') return psStartTime(pid);
   let stat: string;
   try {
     stat = readFileSync(`/proc/${pid}/stat`, 'utf-8');
@@ -736,6 +741,26 @@ export function processStartTime(pid: number): number | undefined {
   const fields = stat.slice(close + 1).trim().split(/\s+/);
   const starttime = Number(fields[19]);
   return Number.isFinite(starttime) ? starttime : undefined;
+}
+
+/** `ps -o lstart=` for `pid` as epoch milliseconds, or `undefined` if the process is gone. */
+export function psStartTime(pid: number): number | undefined {
+  let out: string;
+  try {
+    out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+      encoding: 'utf-8',
+      // UTC, so a daylight-saving change does not move the value.
+      env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 5000,
+    });
+  } catch {
+    return undefined;
+  }
+  const text = out.trim();
+  if (!text) return undefined;
+  const started = Date.parse(`${text} UTC`);
+  return Number.isFinite(started) ? started : undefined;
 }
 
 /**
