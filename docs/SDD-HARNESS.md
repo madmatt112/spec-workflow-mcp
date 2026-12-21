@@ -192,8 +192,9 @@ the run at the same place.
 
 ### Documents
 
-For requirements, design and tasks in turn: the drafter writes v1; the lint step runs the
-spec checks and a reviser fixes the lint findings; then rounds of adversarial review and
+For requirements, design and tasks in turn: the drafter writes v1; the lint step prefixes
+bare citation paths, runs the spec checks, and a reviser fixes the lint errors and most
+warnings (`citation-identifier` and `ears-shape` warnings go to the reviewer); then rounds of adversarial review and
 revision until the reviewer converges, or until the v4 cap, when the adjudicator writes a
 corrective version and the checker verifies it. The controller approves the final version
 with the `approvals` tool and prunes the superseded records. After the first requirements

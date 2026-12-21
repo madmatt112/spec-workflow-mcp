@@ -23,6 +23,7 @@ import {
   extractCitations,
   identifierTokens,
   checkCitations,
+  fixBareCitationPaths,
   type Citation,
 } from '../lint-citations.js';
 import { fencedLines, blocks } from '../lint-markdown.js';
@@ -251,7 +252,7 @@ describe('checkCitations', () => {
 
   it('flags an identifier absent from its cited range, passes one present', async () => {
     await fsp.mkdir(join(baseA, 'd'), { recursive: true });
-    await fsp.writeFile(join(baseA, 'd', 'real.ts'), 'function getWorkflowRoot() {}\nother stuff here\n');
+    await fsp.writeFile(join(baseA, 'd', 'real.ts'), 'function getWorkflowRoot() {}\nother stuff here\nconst missingId = 1;\n');
     const doc = [
       '`PathUtils.getWorkflowRoot` lives at `d/real.ts:1`',
       '',
@@ -265,6 +266,18 @@ describe('checkCitations', () => {
     expect(ident[0].message).toContain('missingId');
   });
 
+  it('does not flag an identifier that no cited file holds', async () => {
+    await fsp.mkdir(join(baseA, 'd'), { recursive: true });
+    await fsp.writeFile(join(baseA, 'd', 'real.ts'), 'function known() {}\nconst elsewhere = 1;\n');
+    // `toBeBuilt` is a name the document introduces: no cited file holds it.
+    // `elsewhere` is in the cited file but outside the cited line: a wrong range.
+    const doc = '`known` gains a `toBeBuilt` field next to `elsewhere` at `d/real.ts:1`';
+    const findings = await checkCitations(split(doc), [baseA]);
+    const flagged = rulesOn(findings, 'citation-identifier').map((f) => f.message);
+    expect(flagged).toHaveLength(1);
+    expect(flagged[0]).toContain('elsewhere');
+  });
+
   it('skips the identifier check when the block’s citations all failed (D4)', async () => {
     const findings = await checkCitations(split('`someIdent` at `nope.ts:1`'), [baseA]);
     expect(rulesOn(findings, 'citation-identifier')).toHaveLength(0);
@@ -273,7 +286,7 @@ describe('checkCitations', () => {
 
   it('skips the identifier check on _Leverage and _Prompt lines but not plain lines (retro F5)', async () => {
     await fsp.mkdir(join(baseA, 'd'), { recursive: true });
-    await fsp.writeFile(join(baseA, 'd', 'real.ts'), 'function known() {}\n');
+    await fsp.writeFile(join(baseA, 'd', 'real.ts'), 'function known() {}\nconst plainMissing = 1;\n');
     // The block resolves d/real.ts:1, so the identifier check runs. Backticked
     // tokens on the _Leverage and _Prompt lines name to-be-built symbols and are
     // skipped; a token on a plain line is still flagged.
@@ -292,7 +305,7 @@ describe('checkCitations', () => {
 
   it('skips the identifier check on the template’s indented sub-bullet _Prompt/_Leverage lines (retro F9)', async () => {
     await fsp.mkdir(join(baseA, 'd'), { recursive: true });
-    await fsp.writeFile(join(baseA, 'd', 'real.ts'), 'function known() {}\n');
+    await fsp.writeFile(join(baseA, 'd', 'real.ts'), 'function known() {}\nconst plainMissing = 1;\n');
     // tasks.md writes _Prompt/_Leverage as indented sub-bullets (`  - _Prompt:`).
     // Each list item is its own block, so the sub-bullet must carry its own
     // resolved citation for the identifier check to run on it. The _Leverage and
@@ -348,5 +361,63 @@ describe('checkCitations', () => {
     await checkCitations(split('`d/once.ts:1` and `d/once.ts:2` and `d/once.ts:3`'), [baseA]);
     const onceReads = readFileSpy.mock.calls.filter((c) => String(c[0]).endsWith('once.ts')).length;
     expect(onceReads).toBe(1);
+  });
+});
+
+describe('fixBareCitationPaths', () => {
+  const tree: Record<string, string> = {
+    'src/core/typecheck.ts': 'export function runTypecheck() {}\n',
+    'src/a/position.ts': 'export const openLeg = 1;\n',
+    'src/b/position.ts': 'export const closeLeg = 1;\n',
+    'docs/design.md': 'runTypecheck is described here\n',
+    'package.json': '{ "name": "runTypecheck" }\n',
+  };
+  const files = Object.keys(tree);
+  const read = (path: string): string | null => tree[path] ?? null;
+
+  it('prefixes a filename when its one candidate holds an identifier of the block', () => {
+    const fix = fixBareCitationPaths('`runTypecheck` is at `typecheck.ts:1` and typecheck.ts:1-1', files, read);
+    expect(fix.fixed).toBe(2);
+    expect(fix.content).toBe('`runTypecheck` is at `src/core/typecheck.ts:1` and src/core/typecheck.ts:1-1');
+  });
+
+  it('leaves a citation whose block names no identifier the candidate holds', () => {
+    // The one tracked `typecheck.ts` may not be the file the text means (a new
+    // file, or one in another root), so without evidence nothing is rewritten.
+    for (const doc of ['see `typecheck.ts:1`', '`somethingElse` is at `typecheck.ts:1`']) {
+      expect(fixBareCitationPaths(doc, files, read)).toEqual({ content: doc, fixed: 0 });
+    }
+  });
+
+  it('settles a filename several files carry by the identifier, not by another citation', () => {
+    const doc = '`src/b/position.ts:1` aside, `openLeg` is at `position.ts:1`';
+    const fix = fixBareCitationPaths(doc, files, read);
+    expect(fix.fixed).toBe(1);
+    expect(fix.content).toBe('`src/b/position.ts:1` aside, `openLeg` is at `src/a/position.ts:1`');
+  });
+
+  it('leaves a filename when several candidates, or none, hold the identifier', () => {
+    const both: Record<string, string> = { ...tree, 'src/b/position.ts': 'export const openLeg = 2;\n' };
+    const doc = '`openLeg` is at `position.ts:1` and `absent.ts:1`';
+    expect(fixBareCitationPaths(doc, files, (p) => both[p] ?? null)).toEqual({ content: doc, fixed: 0 });
+  });
+
+  it('leaves a root file, an excluded filename and an unreadable candidate', () => {
+    const root = '`runTypecheck` is at `package.json:1`';
+    expect(fixBareCitationPaths(root, files, read)).toEqual({ content: root, fixed: 0 });
+    const excluded = '`runTypecheck` is at `design.md:1`';
+    expect(fixBareCitationPaths(excluded, files, read, new Set(['design.md']))).toEqual({ content: excluded, fixed: 0 });
+    const unreadable = '`runTypecheck` is at `typecheck.ts:1`';
+    expect(fixBareCitationPaths(unreadable, files, () => null)).toEqual({ content: unreadable, fixed: 0 });
+  });
+
+  it('does not touch fenced lines or the Revision History section', () => {
+    const doc = ['```', '`runTypecheck` typecheck.ts:1', '```', '## Revision History', '- `runTypecheck` typecheck.ts:1'].join('\n');
+    expect(fixBareCitationPaths(doc, files, read)).toEqual({ content: doc, fixed: 0 });
+  });
+
+  it('keeps CRLF line ends and a missing final newline', () => {
+    const fix = fixBareCitationPaths('intro\r\n\r\n`runTypecheck` at `typecheck.ts:1`\r\nend', files, read);
+    expect(fix.content).toBe('intro\r\n\r\n`runTypecheck` at `src/core/typecheck.ts:1`\r\nend');
   });
 });

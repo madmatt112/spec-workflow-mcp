@@ -28,6 +28,8 @@ import { type RunRecord, withStoreLock } from '../state.js';
 import { checkpoint, type RunLedger, type Serialize } from '../ledger.js';
 import { BRIEF_TEMPLATES } from '../../tools/brief-templates.js';
 import { specLintHandler } from '../../tools/spec-lint.js';
+import { fixBareCitationPaths } from '../../core/lint-citations.js';
+import { sectionWordCounts } from '../../core/lint-words.js';
 import { adversarialReviewHandler } from '../../tools/adversarial-review.js';
 import { approvalsHandler } from '../../tools/approvals.js';
 import { harnessHandler } from '../../tools/harness.js';
@@ -44,6 +46,16 @@ const V_CAP = 4;
 
 /** `--max-turns` for a step; a backstop, not a budget (design §4). */
 const STEP_TURN_CAP = 80;
+
+/**
+ * The warning rules that get no lint-fix step: the reviser has rejected their
+ * findings as false positives far more often than it fixed them, so the
+ * reviewer rules on them. Every other warning still gets a lint-fix step.
+ */
+const REVIEWER_CALL_RULES: ReadonlySet<string> = new Set(['citation-identifier', 'ears-shape']);
+
+/** The most open lint warnings a reviewer brief lists; the rest are counted. */
+const LINT_OPEN_MAX = 15;
 
 // ---------------------------------------------------------------------------
 // The gate seam (design §5, §7). `createDocumentGates` (gates.ts) builds the real
@@ -345,6 +357,7 @@ export async function runDocumentPhase(ctx: DocumentPhaseContext): Promise<Docum
   let reviewRounds = 0;
   let narrowCheckRan = false;
   let lintChecks = '';
+  let lintOpen = '';
   // T5b state: the cap's one extra round (convergence.md "Cap convergence
   // check"), the ruled-out items and rulings carried to approval and HANDOFF,
   // and the per-round findings the standoff/circling checks read.
@@ -419,20 +432,63 @@ export async function runDocumentPhase(ctx: DocumentPhaseContext): Promise<Docum
   // spawn; error/warning findings go to a reviser lint-fix step and a
   // `v<D> lint` commit (consuming no version). Info-only findings spawn
   // nothing. A failed/absent tool is a skipped lint (a `note`), never a stop.
+  const lintCommit = (D: number): Promise<unknown> =>
+    checkpoint({ specStoreRoot: ctx.specStoreRoot, spec: specName, message: `docs(sdd): ${specName} ${phase} v${D} lint` }, serialize);
+
+  // Prefix bare-filename citations without a model step. Best effort: with no
+  // file list (not a git repo) or no document, nothing is changed.
+  const fixCitationPaths = (): number => {
+    try {
+      const repoFiles = execFileSync('git', ['-C', ctx.codeRoot, 'ls-files', '--cached', '--others', '--exclude-standard'], {
+        encoding: 'utf-8', env: scrubbedGitEnv(), maxBuffer: 64 * 1024 * 1024,
+      }).split('\n').filter((f) => f !== '');
+      const read = (file: string): string | null => {
+        try { return readFileSync(join(ctx.codeRoot, file), 'utf-8'); } catch { return null; }
+      };
+      const fix = fixBareCitationPaths(readFileSync(docPath, 'utf-8'), repoFiles, read, new Set(readdirSync(ctx.specDir)));
+      if (fix.fixed > 0) writeFileSync(docPath, fix.content);
+      return fix.fixed;
+    } catch {
+      return 0;
+    }
+  };
+
   const lintStep = async (D: number): Promise<DocumentPhaseOutcome | null> => {
+    lintOpen = '';
+    const pathsFixed = fixCitationPaths();
+    if (pathsFixed > 0) ctx.ledger.note(`lint v${D}: ${pathsFixed} bare citation path(s) prefixed without a model step`);
+
     const res = await specLintHandler({ specName, phase }, toolContext);
     if (!res.success) {
       ctx.ledger.note('spec-lint unavailable; lint skipped');
       lintChecks = '';
+      if (pathsFixed > 0) await lintCommit(D);
       return null;
     }
     const data = res.data as { summary: { error: number; warning: number }; checks: string[]; findings: LintFinding[] };
     lintChecks = (data.checks ?? []).join(', ');
-    if ((data.summary.error + data.summary.warning) === 0) return null;
 
-    const findings = (data.findings ?? [])
+    // No model step when the only findings above info are warnings of the
+    // rules in REVIEWER_CALL_RULES: those go to the reviewer as open items (the
+    // round brief's "Still open" list). Any error or other warning gets a step.
+    const all = data.findings ?? [];
+    const open = all.filter((f) => f.severity === 'warning');
+    if (data.summary.error === 0 && open.every((f) => REVIEWER_CALL_RULES.has(f.rule))) {
+      lintOpen = open.slice(0, LINT_OPEN_MAX).map((f) => `line ${f.line} ${f.rule}: ${f.message}`).join('; ')
+        + (open.length > LINT_OPEN_MAX ? `; and ${open.length - LINT_OPEN_MAX} more warnings` : '');
+      if (open.length > 0) ctx.ledger.note(`lint v${D}: ${open.length} warning(s) left to the reviewer, no lint step`);
+      if (pathsFixed > 0) await lintCommit(D);
+      return null;
+    }
+
+    let findings = all
       .map((f, i) => `L-${i + 1} (${f.severity}, ${f.rule}, line ${f.line}): ${f.message}`)
       .join('\n');
+    if (all.some((f) => f.rule === 'doc-words')) {
+      const sections = sectionWordCounts(readFileSync(docPath, 'utf-8'))
+        .map((s) => `${s.heading} ${s.words}`).join('; ');
+      findings += `\n\nWords per section (the count stops before Revision History): ${sections}.`;
+    }
     const briefPath = join(reviewsDir, `lint-brief-${phase}-v${D}.md`);
     writeBrief(briefPath, 'reviser', {
       variant: 'lint-fix', phase, D: String(D), docPath, specDir: ctx.specDir,
@@ -442,7 +498,7 @@ export async function runDocumentPhase(ctx: DocumentPhaseContext): Promise<Docum
       role: 'sdd-reviser', label: `lint v${D}`, briefPath, stepId: `reviser-lint-v${D}`,
     });
     if (step.error) return step.error;
-    await checkpoint({ specStoreRoot: ctx.specStoreRoot, spec: specName, message: `docs(sdd): ${specName} ${phase} v${D} lint` }, serialize);
+    await lintCommit(D);
     return null;
   };
 
@@ -830,7 +886,7 @@ export async function runDocumentPhase(ctx: DocumentPhaseContext): Promise<Docum
     const analysisOutputPath = advData.analysisOutputPath;
 
     const reviewerSection = renderBrief('reviewer', {
-      phase, D: String(D), specDir: ctx.specDir, lintChecks, lintOpen: '', reDecided: 'none',
+      phase, D: String(D), specDir: ctx.specDir, lintChecks, lintOpen, reDecided: 'none',
       overCap: 'none', lens: 'none', closedByRuling: 'none', memoryPath,
       codeRoot: ctx.codeRoot, specStoreRoot: workflowRoot, spec: specName, agentRules,
     });
