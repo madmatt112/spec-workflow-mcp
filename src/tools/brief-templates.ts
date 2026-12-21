@@ -271,13 +271,11 @@ function renderReviewer(v: Record<string, string>): string {
   lines.push('- Version under review: v' + v.D + '.');
 
   if (v.lintChecks !== '') {
-    const reverify =
-      D === 1 ? 'the whole `## Changes since` section below' : 'the `## Lint commit` section below';
     lines.push(
       '- Machine-verified: `spec-lint` ran ' + v.lintChecks + ' on v' + v.D +
-        ' before the lint pass fixed anything. A rule with no finding listed here passed only that pre-fix run: verify meaning only for it. Re-verify only citations the v' +
-        v.D + ' lint commit changed: ' + reverify +
-        '. Still open (error = MUST_FIX candidate, warning = your call, info = a note): ' + v.lintOpen + '.',
+        ' after the controller prefixed bare citation paths and before the lint pass fixed anything else. A rule with no finding listed here passed only that run: verify meaning only for it. Re-verify only citations the v' +
+        v.D + ' lint commit changed: they are in the `## Changes since` section below' +
+        '. Still open (error = MUST_FIX candidate, warning = your call, info = a note): ' + (v.lintOpen === '' ? 'none' : v.lintOpen) + '.',
     );
   }
 
@@ -442,6 +440,7 @@ function renderLintFix(v: Record<string, string>): string {
     '9. After you accept a finding, search the document for every other place with the same construct (the same rule table, command, fixture shape or union member) and fix each; list them under the finding\'s bullet. A sibling left unchanged is next round\'s finding.',
     '10. Every citation you insert or change carries its directory-prefixed path (`src/core/typecheck.ts:30`), never a bare filename (`typecheck.ts:30`) or a bare `:<line>`. A citation that lacks a directory prefix, or a bare `:<line>` token, outside a code block is itself a finding to reject or repair before you hand off, so a later pass cannot re-resolve it to the wrong file (retro P6).',
     '11. A citation-identifier warning on a token that is unchanged since a version where it was rejected with a reason is suppressed, not re-fired.',
+    '12. To check your edits, call `spec-lint` with specName `' + v.spec + '` and phase `' + phase + '`. It returns the exact word count against the cap and the findings still open. Do not count words by hand.',
     '',
     ...reportBlockLines(['version', 'words', 'accepted', 'partial', 'rejected', 'cut-scope', 'flags']),
   );

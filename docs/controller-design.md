@@ -109,8 +109,10 @@ ledger, commit, push, open the PR. Then the PR checks loop: poll checks; on a re
 a reconcile step with the log tail, up to three times, then the adjudicator once. Green
 means the phase is complete. The implementation orchestrator agent is deleted.
 
-**Documents (c2).** Drafter step writes v1 (and `codebase-context.md`); lint in-process;
-if findings, a lint-fix reviser step; checkpoint commit. After requirements v1, gate A: the
+**Documents (c2).** Drafter step writes v1 (and `codebase-context.md`); the controller
+prefixes bare citation paths that the tree proves; lint in-process; on an error, or a
+warning other than `citation-identifier` and `ears-shape`, a lint-fix reviser step (those
+two warnings go to the reviewer brief); checkpoint commit. After requirements v1, gate A: the
 drafter's report lists the decisions taken (schema field), the controller writes a gate-a
 wait and parks the run; when answered, changed answers go to a reviser step as revision
 comments. Rounds: build the adversarial prompt in-process (the `adversarial-review` tool's

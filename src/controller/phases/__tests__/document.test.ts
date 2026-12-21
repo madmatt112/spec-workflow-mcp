@@ -339,6 +339,80 @@ describe('runDocumentPhase', () => {
     expect(await approvedRecords(fx)).toHaveLength(1);
   });
 
+  it('prefixes a bare citation path and leaves a warning to the reviewer, with no lint-fix step', async () => {
+    mkdirSync(join(fx.repo, 'src', 'widget'), { recursive: true });
+    writeFileSync(join(fx.repo, 'src', 'widget', 'shape.ts'), 'export const known = 1;\nconst outside = 2;\n');
+    git(fx.repo, ['add', '-A']);
+    git(fx.repo, ['commit', '-q', '-m', 'init']);
+    const cited = cleanDoc(1).replace('It changes nothing else.', 'It reads `known` and `outside` at `shape.ts:1`.');
+    const ctx = makeContext(fx, [
+      drafterRun(cited),
+      reviewerRun({ verdict: 'converged', suffix: '' }),
+    ]);
+    const outcome = await runDocumentPhase(ctx);
+
+    expect(outcome).toMatchObject({ result: 'approved', version: 1, rounds: 1 });
+    expect(commitSubjects(fx)).toContain(`docs(sdd): ${SPEC} requirements v1 lint`);
+    expect(ledgerRows(fx).filter((r) => r.type === 'spawn.start').map((r) => r.agent))
+      .toEqual(['sdd-drafter', 'sdd-reviewer']);
+    expect(readFileSync(join(fx.specDir, 'requirements.md'), 'utf8')).toContain('`src/widget/shape.ts:1`');
+    expect(ledgerRows(fx).filter((r) => r.type === 'note').map((r) => r.text)).toEqual([
+      'lint v1: 1 bare citation path(s) prefixed without a model step',
+      'lint v1: 1 warning(s) left to the reviewer, no lint step',
+    ]);
+  });
+
+  it('lists the warnings it left open in the reviewer prompt', async () => {
+    mkdirSync(join(fx.repo, 'src', 'widget'), { recursive: true });
+    writeFileSync(join(fx.repo, 'src', 'widget', 'shape.ts'), 'export const known = 1;\nconst outside = 2;\n');
+    const cited = cleanDoc(1).replace('It changes nothing else.', 'It reads `known` and `outside` at `src/widget/shape.ts:1`.');
+    // An escalate ends the phase before cleanup, so the prompt file is still there.
+    const ctx = makeContext(fx, [
+      drafterRun(cited),
+      reviewerRun({ verdict: 'iterate', mustFix: ['M1'], escalate: 'security: a secret is logged', suffix: '' }),
+    ]);
+    await runDocumentPhase(ctx);
+
+    const prompt = readFileSync(join(fx.specDir, 'reviews', 'adversarial-prompt-requirements.md'), 'utf8');
+    expect(prompt).toContain("Still open (error = MUST_FIX candidate, warning = your call, info = a note): line 3 citation-identifier: Identifier 'outside'");
+  });
+
+  it('runs the lint-fix step for an over-cap document and lists the words per section', async () => {
+    writeFileSync(join(fx.repo, '.spec-workflow', 'agent-rules.md'), '## Word caps\n- requirements: 10\n');
+    const ctx = makeContext(fx, [
+      drafterRun(cleanDoc(1)),
+      reviserRun(cleanDoc(1)), // the lint-fix reviser (the stub leaves the document over the cap)
+      reviewerRun({ verdict: 'iterate', mustFix: ['M1'], escalate: 'security: a secret is logged', suffix: '' }),
+    ]);
+    await runDocumentPhase(ctx);
+
+    expect(ledgerRows(fx).filter((r) => r.type === 'spawn.start').map((r) => r.agent))
+      .toEqual(['sdd-drafter', 'sdd-reviser', 'sdd-reviewer']);
+    const brief = readFileSync(join(fx.specDir, 'reviews', 'lint-brief-requirements-v1.md'), 'utf8');
+    expect(brief).toContain('doc-words');
+    expect(brief).toContain('Words per section (the count stops before Revision History): (intro) 3; Introduction 14; Requirements 13.');
+    expect(brief).toContain('call `spec-lint` with specName `' + SPEC + '` and phase `requirements`');
+  });
+
+  it('prefixes a bare citation path and still runs the lint-fix step for an error', async () => {
+    mkdirSync(join(fx.repo, 'src', 'widget'), { recursive: true });
+    writeFileSync(join(fx.repo, 'src', 'widget', 'shape.ts'), 'export const known = 1;\n');
+    const cited = dirtyDoc().replace('## Requirements', '`known` is at `shape.ts:1`.\n\n## Requirements');
+    const ctx = makeContext(fx, [
+      drafterRun(cited),
+      reviserRun(cleanDoc(1)),
+      reviewerRun({ verdict: 'iterate', mustFix: ['M1'], escalate: 'security: a secret is logged', suffix: '' }),
+    ]);
+    await runDocumentPhase(ctx);
+
+    expect(ledgerRows(fx).filter((r) => r.type === 'spawn.start').map((r) => r.agent))
+      .toEqual(['sdd-drafter', 'sdd-reviser', 'sdd-reviewer']);
+    // The untracked file counts as a candidate, and one lint commit holds both changes.
+    expect(ledgerRows(fx).filter((r) => r.type === 'note').map((r) => r.text))
+      .toContain('lint v1: 1 bare citation path(s) prefixed without a model step');
+    expect(commitSubjects(fx).filter((m) => m.endsWith('v1 lint'))).toHaveLength(1);
+  });
+
   it('escalates on an ESCALATE verdict', async () => {
     const ctx = makeContext(fx, [
       drafterRun(cleanDoc(1)),

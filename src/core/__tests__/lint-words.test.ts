@@ -9,6 +9,7 @@ import {
   checkDocWords,
   checkTaskWords,
   parseWordCaps,
+  sectionWordCounts,
 } from '../lint-words.js';
 import { taskBlocks } from '../lint-markdown.js';
 
@@ -159,5 +160,16 @@ describe('parseWordCaps', () => {
   it('ignores an unknown key', () => {
     const md = ['## Word caps', '- frobnicate: 10', '- requirements: 42'].join('\n');
     expect(parseWordCaps(md)).toEqual({ caps: { requirements: 42 }, invalid: [] });
+  });
+});
+
+describe('sectionWordCounts', () => {
+  it('counts each section of the body and stops before Revision History', () => {
+    const doc = ['# Title', 'one two', '## Alpha', 'a b c', '## Beta', 'd', '## Revision History', '- v1 x y z'].join('\n');
+    expect(sectionWordCounts(doc)).toEqual([
+      { heading: '(intro)', words: 4 },
+      { heading: 'Alpha', words: 5 },
+      { heading: 'Beta', words: 3 },
+    ]);
   });
 });

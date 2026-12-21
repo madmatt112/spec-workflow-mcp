@@ -185,7 +185,7 @@ describe('specLintHandler', () => {
 
   it('suppresses a citation-identifier warning whose token was rejected in a prior version (P10)', async () => {
     await fs.mkdir(join(tempDir, 'd'), { recursive: true });
-    await fs.writeFile(join(tempDir, 'd', 'real.ts'), 'function getWorkflowRoot() {}\nother stuff here\n');
+    await fs.writeFile(join(tempDir, 'd', 'real.ts'), 'function getWorkflowRoot() {}\nother stuff here\nconst missingId = 1;\n');
     await writeDoc('requirements', IDENT_DOC);
     // The prior version was rejected (revision requested) and flagged the same token.
     await writeSnapshot('requirements', 'revision_requested', IDENT_DOC);
@@ -197,7 +197,7 @@ describe('specLintHandler', () => {
 
   it('still warns when the prior version was approved, not rejected (P10)', async () => {
     await fs.mkdir(join(tempDir, 'd'), { recursive: true });
-    await fs.writeFile(join(tempDir, 'd', 'real.ts'), 'function getWorkflowRoot() {}\nother stuff here\n');
+    await fs.writeFile(join(tempDir, 'd', 'real.ts'), 'function getWorkflowRoot() {}\nother stuff here\nconst missingId = 1;\n');
     await writeDoc('requirements', IDENT_DOC);
     // An approved snapshot is not a rejection, so the token is not suppressed.
     await writeSnapshot('requirements', 'approved', IDENT_DOC);

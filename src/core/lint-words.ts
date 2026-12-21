@@ -68,6 +68,28 @@ export function checkDocWords(content: string, cap: number): LintFinding[] {
 }
 
 /**
+ * The word count of each `## ` section in the body `checkDocWords` counts (the
+ * H1 down to the line before `## Revision History`), in document order. Text
+ * before the first `## ` heading is counted under the name `(intro)`. An
+ * over-cap brief lists these so the reviser sees where the words are.
+ */
+export function sectionWordCounts(content: string): { heading: string; words: number }[] {
+  const lines = content.split('\n');
+  let start = lines.findIndex((line) => /^#\s/.test(line));
+  if (start === -1) start = 0;
+  const sections: { heading: string; lines: string[] }[] = [{ heading: '(intro)', lines: [] }];
+  for (let i = start; i < lines.length; i++) {
+    if (lines[i].trim() === REVISION_HISTORY_HEADING) break;
+    const m = lines[i].match(/^##\s+(.*)$/);
+    if (m) sections.push({ heading: m[1].trim(), lines: [] });
+    sections[sections.length - 1].lines.push(lines[i]);
+  }
+  return sections
+    .map((s) => ({ heading: s.heading, words: wordCount(s.lines.join('\n')) }))
+    .filter((s) => s.words > 0);
+}
+
+/**
  * The per-task word check for `tasks` (requirement 6.2). Each block from task 2
  * carries only line numbers (`TaskBlock` in design.md Data Models), so this
  * takes the document's `lines` too and slices each block's own lines by

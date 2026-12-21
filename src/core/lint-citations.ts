@@ -385,8 +385,9 @@ export async function checkCitations(
   }
 
   // Identifier check: only a block with at least one in-range resolved citation
-  // (design D4); each identifier absent from the joined cited ranges is a
-  // `citation-identifier` warning on the block's first line (requirement 2.5).
+  // (design D4); each identifier that a cited file holds, but not inside the
+  // cited ranges, is a `citation-identifier` warning on the block's first line
+  // (requirement 2.5).
   for (const [block, inRange] of inRangeByBlock) {
     // Skip `_Leverage:`/`_Prompt:` lines: their backticked tokens name
     // to-be-built symbols or library/SQL API tokens, not citations (retro F5).
@@ -398,15 +399,24 @@ export async function checkCitations(
     if (tokens.length === 0) continue;
 
     const citedParts: string[] = [];
+    const fileParts: string[] = [];
     for (const c of inRange) {
       const r = cache.get(c.path);
-      if (r && r.kind === 'lines') citedParts.push(r.lines.slice(c.start - 1, c.end).join('\n'));
+      if (r && r.kind === 'lines') {
+        citedParts.push(r.lines.slice(c.start - 1, c.end).join('\n'));
+        fileParts.push(r.lines.join('\n'));
+      }
     }
     const citedText = citedParts.join('\n');
+    const fileText = fileParts.join('\n');
     const checked = inRange.map(citeLabel).join(', ');
 
     for (const token of tokens) {
       if (!citedText.includes(token)) {
+        // A token absent from every cited file is a name the document
+        // introduces or a symbol that lives elsewhere, not a wrong range: only
+        // a token the cited file holds outside the cited lines is flagged.
+        if (!fileText.includes(token)) continue;
         // Skip a token already flagged on a rejected prior version (retro P10).
         if (suppressIdentifiers?.has(token)) continue;
         findings.push({
@@ -418,6 +428,70 @@ export async function checkCitations(
   }
 
   return findings;
+}
+
+// --- Mechanical fix ---------------------------------------------------------
+
+/**
+ * Give a bare-filename citation its directory prefix when the tree proves which
+ * file it means. The candidates are the files in `repoFiles` (paths from the
+ * code root) with that filename. A candidate has evidence when its content
+ * holds an identifier that the citation's block names. The citation is
+ * rewritten only when exactly one candidate has evidence; any other citation is
+ * left for the lint to report, so a model step decides it.
+ *
+ * `read` returns a candidate's content, or `null` when it cannot be read.
+ * `exclude` holds filenames that are never rewritten (the files of the spec
+ * directory, which a bare filename can also mean). Fenced lines and the
+ * Revision History and decision-log sections are not touched, the same lines
+ * `checkCitations` does not scan.
+ */
+export function fixBareCitationPaths(
+  content: string,
+  repoFiles: string[],
+  read: (path: string) => string | null,
+  exclude?: ReadonlySet<string>,
+): { content: string; fixed: number } {
+  const byName = new Map<string, string[]>();
+  for (const file of repoFiles) {
+    if (!file.includes('/')) continue; // a root file has no prefix to gain
+    const name = file.slice(file.lastIndexOf('/') + 1);
+    const list = byName.get(name) ?? [];
+    list.push(file);
+    byName.set(name, list);
+  }
+
+  const lines = content.split('\n');
+  const fenced = fencedLines(lines);
+  const meta = metaSectionLines(lines, fenced);
+  const scanMask = fenced.map((f, i) => f || meta[i]);
+  const tokensByLine = new Map<number, string[]>();
+  for (const block of blocks(lines, scanMask)) {
+    const tokens = identifierTokens(lines.slice(block.start - 1, block.end).join('\n'));
+    for (let ln = block.start; ln <= block.end; ln++) tokensByLine.set(ln, tokens);
+  }
+
+  const contents = new Map<string, string | null>();
+  const hasEvidence = (file: string, tokens: string[]): boolean => {
+    if (!contents.has(file)) contents.set(file, read(file));
+    const text = contents.get(file);
+    return text != null && tokens.some((t) => text.includes(t));
+  };
+
+  let fixed = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (scanMask[i]) continue;
+    const tokens = tokensByLine.get(i + 1) ?? [];
+    if (tokens.length === 0) continue;
+    lines[i] = lines[i].replace(CITATION_RE, (match: string, path: string) => {
+      if (path.includes('/') || exclude?.has(path)) return match;
+      const proven = (byName.get(path) ?? []).filter((file) => hasEvidence(file, tokens));
+      if (proven.length !== 1) return match;
+      fixed += 1;
+      return proven[0] + match.slice(path.length);
+    });
+  }
+  return { content: fixed > 0 ? lines.join('\n') : content, fixed };
 }
 
 // --- Message helpers --------------------------------------------------------
